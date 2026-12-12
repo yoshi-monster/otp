@@ -1179,7 +1179,7 @@ length_gc(Str, N) ->
 %% Binary fast path: 8 single-byte UTF-8 units per step.
 length_b(<<W:56, B, Rest/binary>>, CP1, Cont, N)
   when CP1 =/= $\r, B =/= $\r,
-       CP1 < 128, B < 128,
+       CP1 < 16#300, B < 128,
        ?are_all_ascii_len_swar(W) ->
     length_b(Rest, B, Cont, N+8);
 length_b(<<CP2/utf8, Rest/binary>>, CP1, Cont, N)
@@ -1274,7 +1274,7 @@ slice_l(Cont, 0) ->
     Cont.
 
 slice_lb(<<W:56, B, Bin/binary>>, CP1, N)
-  when CP1 < 128, CP1 =/= $\r, B < 128, B =/= $\r, N > 8,
+  when CP1 < 16#300, CP1 =/= $\r, B < 128, B =/= $\r, N > 8,
        ?are_all_ascii_len_swar(W) ->
     slice_lb(Bin, B, N-8);
 slice_lb(<<CP2/utf8, Bin/binary>>, CP1, N)
@@ -1319,7 +1319,7 @@ slice_list(_, 0) ->
     [].
 
 slice_bin(<<W:56, B, Bin/binary>>, CP1, N)
-  when CP1 < 128, CP1 =/= $\r, B < 128, B =/= $\r, N > 8,
+  when CP1 < 16#300, CP1 =/= $\r, B < 128, B =/= $\r, N > 8,
        ?are_all_ascii_len_swar(W) ->
     slice_bin(Bin, B, N-8);
 slice_bin(<<CP2/utf8, Bin/binary>>, CP1, N)

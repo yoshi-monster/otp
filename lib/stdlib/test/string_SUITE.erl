@@ -144,6 +144,7 @@ length(_) ->
     12 = string:length(<<"abcdefg", $\r, "1234">>),
     %% $\r in the 7-byte SWAR window (inside the 56-bit word after the first byte of an 8-byte step)
     17 = string:length(<<"1234567", $\r, "123456789">>),
+    9 = string:length(<<16#2FF/utf8, "abcdefgh", 16#300/utf8>>),
     %% Non-ASCII after a SWAR-sized ASCII run (8 ASCII bytes then UTF-8 for ß)
     9 = string:length(<<$a, $b, $c, $d, $e, $f, $g, $h, 195, 159>>),
     ok.
@@ -290,6 +291,9 @@ slice(_) ->
     %% - SWAR fast path in slice_lb/slice_bin (long ASCII, N/Length > 8)
     ?TEST(<<"abcdefghijklmnopqrstuv">>, [9], "jklmnopqrstuv"),
     ?TEST(<<"abcdefghijklmnopqrstuv">>, [2, 12], "cdefghijklmn"),
+    ?TEST(<<16#2FF/utf8, "abcdefgh", 16#300/utf8, "i">>, [9], "i"),
+    ?TEST(<<16#2FF/utf8, "abcdefgh", 16#300/utf8, "i">>, [0, 9],
+          [16#2FF | "abcdefgh"] ++ [16#300]),
     %% - ASCII fallback path in slice_lb/slice_bin (small N/Length <= 8)
     ?TEST(<<"abcdefghijkl">>, [3], "defghijkl"),
     ?TEST(<<"abcdefghijkl">>, [3, 5], "defgh"),
