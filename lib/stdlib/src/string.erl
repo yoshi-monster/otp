@@ -1190,6 +1190,9 @@ length_b(<<>>, CP1, Cont, N) ->
         [] -> N+1;
         _ -> length_gc([CP1|Cont], N)
     end;
+length_b(Bin0, CP1, [], N) ->
+    [_|Bin1] = unicode_util:gc([CP1|Bin0]),
+    length_disp(Bin1, N+1);
 length_b(Bin0, CP1, Cont, N) ->
     [_|Cont1] = unicode_util:gc([CP1,Bin0|Cont]),
     case unicode_util:cp(Cont1) of

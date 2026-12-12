@@ -140,6 +140,7 @@ length(_) ->
     %% SWAR fast path: long ASCII; controls other than $\r; $\r forces slow path but length is correct
     LongAscii = list_to_binary(lists:duplicate(200, $a)),
     200 = string:length(LongAscii),
+    201 = string:length(<<$a, 16#300/utf8, LongAscii/binary>>),
     9 = string:length(<<"\t\n\v\f\n", $a, $b, $\r, $c>>),
     12 = string:length(<<"abcdefg", $\r, "1234">>),
     %% $\r in the 7-byte SWAR window (inside the 56-bit word after the first byte of an 8-byte step)
