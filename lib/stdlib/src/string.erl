@@ -156,9 +156,10 @@ functions of both packages have been retained.
 -compile({no_auto_import,[length/1]}).
 -compile({inline, [btoken/2, rev/1, append/2, stack/2, search_compile/1]}).
 -include("swar_ascii.hrl").
--define(ASCII_LIST(CP1,CP2),
-        is_integer(CP1, 0, 255),
-        is_integer(CP2, 0, 255),
+%% Below U+0300, only CR followed by LF can form a grapheme cluster.
+-define(SIMPLE_GC_BOUNDARY(CP1, CP2),
+        is_integer(CP1, 0, 16#2FF),
+        is_integer(CP2, 0, 16#2FF),
         CP1 =/= $\r).
 
 -export_type([grapheme_cluster/0]).
@@ -1143,14 +1144,13 @@ next_codepoint(CD) -> unicode_util:cp(CD).
 
 %% Internals
 
-length_1([CP1|[CP2|_]=Cont], N) when ?ASCII_LIST(CP1,CP2) ->
+length_1([CP1|[CP2|_]=Cont], N) when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
     length_1(Cont, N+1);
 length_1(Str, N) ->
     length_disp(Str, N).
 
-%% Dispatch for the non-flat-ASCII cases. Kept in a separate function so the
-%% hot two-clause flat-ASCII-list loop above is not slowed by these clauses
-%% sharing its pattern-match decision tree.
+%% Keep dispatch separate so these clauses do not slow down the flat list
+%% loop above by sharing its pattern-match decision tree.
 length_disp([CP1,Bin|Cont], N)
   when is_integer(CP1, 0, 255), CP1 =/= $\r, is_binary(Bin) ->
     length_b(Bin, CP1, Cont, N);
@@ -1183,7 +1183,7 @@ length_b(<<W:56, B, Rest/binary>>, CP1, Cont, N)
        ?are_all_ascii_len_swar(W) ->
     length_b(Rest, B, Cont, N+8);
 length_b(<<CP2/utf8, Rest/binary>>, CP1, Cont, N)
-  when ?ASCII_LIST(CP1,CP2) ->
+  when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
     length_b(Rest, CP2, Cont, N+1);
 length_b(<<>>, CP1, Cont, N) ->
     case Cont of
@@ -1236,7 +1236,7 @@ equal_norm_nocase(A0, B0, Norm) ->
         {L1,L2} when is_list(L1), is_list(L2) -> false
     end.
 
-reverse_1([CP1|[CP2|_]=Cont], Acc) when ?ASCII_LIST(CP1,CP2) ->
+reverse_1([CP1|[CP2|_]=Cont], Acc) when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
     reverse_1(Cont, [CP1|Acc]);
 reverse_1(CD, Acc) ->
     case unicode_util:gc(CD) of
@@ -1246,7 +1246,7 @@ reverse_1(CD, Acc) ->
     end.
 
 reverse_b(<<CP2/utf8, Rest/binary>>, CP1, Acc)
-  when ?ASCII_LIST(CP1,CP2) ->
+  when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
     reverse_b(Rest, CP2,  [CP1|Acc]);
 reverse_b(Bin0, CP1, Acc) ->
     [GC|Bin1] = unicode_util:gc([CP1|Bin0]),
@@ -1262,7 +1262,7 @@ slice_l0(L, N) ->
     slice_l(L, N).
 
 slice_l([CP1|[CP2|_]=Cont], N)
-  when ?ASCII_LIST(CP1,CP2), is_integer(N), N > 0 ->
+  when ?SIMPLE_GC_BOUNDARY(CP1, CP2), is_integer(N), N > 0 ->
     slice_l(Cont, N-1);
 slice_l(CD, N) when is_integer(N), N > 0 ->
     case unicode_util:gc(CD) of
@@ -1278,7 +1278,7 @@ slice_lb(<<W:56, B, Bin/binary>>, CP1, N)
        ?are_all_ascii_len_swar(W) ->
     slice_lb(Bin, B, N-8);
 slice_lb(<<CP2/utf8, Bin/binary>>, CP1, N)
-  when ?ASCII_LIST(CP1,CP2), N > 1 ->
+  when ?SIMPLE_GC_BOUNDARY(CP1, CP2), N > 1 ->
     slice_lb(Bin, CP2, N-1);
 slice_lb(Bin, CP1, N) ->
     [_|Rest] = unicode_util:gc([CP1|Bin]),
@@ -1307,7 +1307,7 @@ slice_trail(Orig, N) when is_binary(Orig) ->
 slice_trail(CD, N) when is_list(CD) ->
     slice_list(CD, N).
 
-slice_list([CP1|[CP2|_]=Cont], N) when ?ASCII_LIST(CP1,CP2),N > 0 ->
+slice_list([CP1|[CP2|_]=Cont], N) when ?SIMPLE_GC_BOUNDARY(CP1, CP2), N > 0 ->
     [CP1|slice_list(Cont, N-1)];
 slice_list(CD, N) when N > 0 ->
     case unicode_util:gc(CD) of
@@ -1322,7 +1322,8 @@ slice_bin(<<W:56, B, Bin/binary>>, CP1, N)
   when CP1 < 128, CP1 =/= $\r, B < 128, B =/= $\r, N > 8,
        ?are_all_ascii_len_swar(W) ->
     slice_bin(Bin, B, N-8);
-slice_bin(<<CP2/utf8, Bin/binary>>, CP1, N) when ?ASCII_LIST(CP1,CP2), N > 0 ->
+slice_bin(<<CP2/utf8, Bin/binary>>, CP1, N)
+  when ?SIMPLE_GC_BOUNDARY(CP1, CP2), N > 0 ->
     slice_bin(Bin, CP2, N-1);
 slice_bin(CD, CP1, N) when N > 0 ->
     [_|Bin] = unicode_util:gc([CP1|CD]),
@@ -1481,9 +1482,9 @@ casefold_bin(CP1, Bin, Changed) ->
             end
     end.
 
-%% Fast path for ascii searching for one character in lists
+%% Fast path for a single separator in lists
 trim_ls([CP1|[CP2|_]=Cont]=Str, Sep)
-  when ?ASCII_LIST(CP1,CP2) ->
+  when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
     case Sep of
         CP1 -> trim_ls(Cont, Sep);
         _ -> Str
@@ -1492,7 +1493,7 @@ trim_ls(Str, Sep) ->
     trim_l(Str, [Sep]).
 
 trim_l([CP1|[CP2|_]=Cont]=Str, Sep)
-  when ?ASCII_LIST(CP1,CP2) ->
+  when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
     case lists:member(CP1, Sep) of
         true -> trim_l(Cont, Sep);
         false -> Str
@@ -1517,11 +1518,11 @@ trim_l(Bin, Sep) when is_binary(Bin) ->
         [Keep] -> Keep
     end.
 
-%% Fast path for ascii searching for one character in lists
+%% Fast path for a single separator in lists
 trim_ts([Sep|Cs1]=Str, Sep) ->
     case Cs1 of
         [] -> [];
-        [CP2|_] when ?ASCII_LIST(Sep,CP2) ->
+        [CP2|_] when ?SIMPLE_GC_BOUNDARY(Sep, CP2) ->
             Tail = trim_ts(Cs1, Sep),
             case is_empty(Tail) of
                 true -> [];
@@ -1610,7 +1611,7 @@ trim_t(Bin, N, {GCs,_,_}=Seps0) when is_binary(Bin) ->
 
 
 take_l([CP1|[CP2|_]=Cont]=Str, Seps, Acc)
-  when ?ASCII_LIST(CP1,CP2) ->
+  when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
     case lists:member(CP1, Seps) of
         true -> take_l(Cont, Seps, [CP1|Acc]);
         false -> {rev(Acc), Str}
@@ -1766,7 +1767,8 @@ take_t(Bin, N, {GCs,_,_}=Seps0) when is_binary(Bin) ->
             end
     end.
 
-take_tc([CP1|[CP2|_]=Cont], _, {GCs,_,_}=Seps) when ?ASCII_LIST(CP1,CP2) ->
+take_tc([CP1|[CP2|_]=Cont], _, {GCs,_,_}=Seps)
+  when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
     case lists:member(CP1, GCs) of
         false ->
             {Head, Tail} = take_tc(Cont, 0, Seps),
@@ -2305,7 +2307,7 @@ bin_search_inv(Bin, Cont, Seps) ->
 
 bin_search_inv_1(<<CP1/utf8, BinRest/binary>>=Bin0, Cont, Sep) ->
     case BinRest of
-        <<CP2/utf8, _/binary>> when ?ASCII_LIST(CP1, CP2) ->
+        <<CP2/utf8, _/binary>> when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
             case CP1 of
                 Sep -> bin_search_inv_1(BinRest, Cont, Sep);
                 _ -> [Bin0|Cont]
@@ -2334,7 +2336,7 @@ bin_search_inv_1(Bin, _, _) ->
 
 bin_search_inv_n(<<CP1/utf8, BinRest/binary>>=Bin0, Cont, Seps) ->
     case BinRest of
-        <<CP2/utf8, _/binary>> when ?ASCII_LIST(CP1, CP2) ->
+        <<CP2/utf8, _/binary>> when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
             case lists:member(CP1,Seps) of
                 true -> bin_search_inv_n(BinRest, Cont, Seps);
                 false -> [Bin0|Cont]

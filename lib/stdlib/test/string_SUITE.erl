@@ -129,6 +129,7 @@ length(_) ->
     ?TEST(atom_to_list(?MODULE), [], L),
     ?TEST("Hello", [], 5),
     ?TEST("UC Ω ßð", [], 7),
+    ?TEST([16#100, 16#2FF, 16#300, $a], [], 3),
     ?TEST(["abc"|<<"abc">>], [], 6),
     ?TEST(["abc",["def"]], [], 6),
     ?TEST([<<97/utf8, 778/utf8, 98/utf8>>, [776,111,776]], [], 3), %% åäö in nfd
@@ -258,6 +259,7 @@ reverse(_) ->
     ?TEST(Str1, [], lists:reverse(Str1)),
     ?TEST(Str2, [], lists:reverse(Str2)),
     ?TEST(Str3, [], lists:reverse(Str3)),
+    [[16#2FF, 16#300], 16#100] = string:reverse([16#100, 16#2FF, 16#300]),
     true = string:reverse(Str3) =:= lists:reverse(string:to_graphemes(Str3)),
 
     InvalidUTF8 = <<192,192>>,
