@@ -1190,6 +1190,10 @@ length_b(<<>>, CP1, Cont, N) ->
         [] -> N+1;
         _ -> length_gc([CP1|Cont], N)
     end;
+length_b(<<$\n, CP2/utf8, Rest/binary>>, $\r, Cont, N) ->
+    length_b(Rest, CP2, Cont, N+1);
+length_b(<<$\n>>, $\r, Cont, N) ->
+    length_1(Cont, N+1);
 length_b(Bin0, CP1, [], N) ->
     [_|Bin1] = unicode_util:gc([CP1|Bin0]),
     length_disp(Bin1, N+1);
