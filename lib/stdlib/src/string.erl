@@ -154,7 +154,7 @@ functions of both packages have been retained.
 %%
 -import(lists,[member/2]).
 -compile({no_auto_import,[length/1]}).
--compile({inline, [btoken/2, rev/1, append/2, stack/2, search_compile/1]}).
+-compile({inline, [length_rest/4, btoken/2, rev/1, append/2, stack/2, search_compile/1]}).
 -include("swar_ascii.hrl").
 %% Below U+0300, only CR followed by LF can form a grapheme cluster.
 -define(SIMPLE_GC_BOUNDARY(CP1, CP2),
@@ -1176,28 +1176,36 @@ length_gc(Str, N) ->
         {error, Err} -> error({badarg, Err})
     end.
 
-%% Binary fast path: 8 single-byte UTF-8 units per step.
+%% Try a second eight-byte block before returning to the general loop.
 length_b(<<W:56, B, Rest/binary>>, CP1, Cont, N)
-  when CP1 =/= $\r, B =/= $\r,
-       CP1 < 16#300, B < 128,
+  when CP1 =/= $\r, CP1 < 16#300, B < 128,
        ?are_all_ascii_len_swar(W) ->
-    length_b(Rest, B, Cont, N+8);
-length_b(<<CP2/utf8, Rest/binary>>, CP1, Cont, N)
+    case Rest of
+        <<X:56, C, Tail/binary>>
+          when B =/= $\r, C < 128, ?are_all_ascii_len_swar(X) ->
+            length_b(Tail, C, Cont, N+16);
+        _ ->
+            length_rest(Rest, B, Cont, N+8)
+    end;
+length_b(Bin, CP, Cont, N) ->
+    length_rest(Bin, CP, Cont, N).
+
+length_rest(<<CP2/utf8, Rest/binary>>, CP1, Cont, N)
   when ?SIMPLE_GC_BOUNDARY(CP1, CP2) ->
     length_b(Rest, CP2, Cont, N+1);
-length_b(<<>>, CP1, Cont, N) ->
+length_rest(<<>>, CP1, Cont, N) ->
     case Cont of
         [] -> N+1;
         _ -> length_gc([CP1|Cont], N)
     end;
-length_b(<<$\n, CP2/utf8, Rest/binary>>, $\r, Cont, N) ->
+length_rest(<<$\n, CP2/utf8, Rest/binary>>, $\r, Cont, N) ->
     length_b(Rest, CP2, Cont, N+1);
-length_b(<<$\n>>, $\r, Cont, N) ->
+length_rest(<<$\n>>, $\r, Cont, N) ->
     length_1(Cont, N+1);
-length_b(Bin0, CP1, [], N) ->
+length_rest(Bin0, CP1, [], N) ->
     [_|Bin1] = unicode_util:gc([CP1|Bin0]),
     length_disp(Bin1, N+1);
-length_b(Bin0, CP1, Cont, N) ->
+length_rest(Bin0, CP1, Cont, N) ->
     [_|Cont1] = unicode_util:gc([CP1,Bin0|Cont]),
     case unicode_util:cp(Cont1) of
         [] -> N+1;
